@@ -1,4 +1,5 @@
 let currentUser = null;
+let jwtToken = null;
 
 function register() {
     const username = document.getElementById("regUsername").value.trim();
@@ -13,22 +14,20 @@ function register() {
 
     fetch("http://localhost:8080/register", {
         method: "POST",
-        headers: {"Content-Type": "application/json"},
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, password })
     })
     .then(async response => {
         if (!response.ok) throw new Error(await response.text());
-        return response.json();
+        return response.text(); // backend returns plain text
     })
-    .then(data => {
+    .then(() => {
         msg.textContent = "Registration successful! You can now login.";
         msg.style.color = "green";
 
-        // Clear inputs
         document.getElementById("regUsername").value = "";
         document.getElementById("regPassword").value = "";
 
-        // Switch to login tab automatically
         showTab("login");
     })
     .catch(err => {
@@ -48,9 +47,9 @@ function login() {
         return;
     }
 
-    fetch("http://localhost:8080/login", {
+    fetch("http://localhost:8080/api/auth/login", { // ✅ corrected endpoint
         method: "POST",
-        headers: {"Content-Type": "application/json"},
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, password })
     })
     .then(async response => {
@@ -58,12 +57,12 @@ function login() {
         return response.json();
     })
     .then(data => {
-        console.log("Login response:", data);
-        currentUser = data.username; // backend must return { "username": "..." }
+        currentUser = data.username;
+        jwtToken = data.token;
+
         msg.style.color = "green";
         msg.textContent = "Login successful! Welcome " + currentUser;
 
-        // Hide login, show chat
         document.getElementById("loginSection").style.display = "none";
         document.getElementById("chatSection").style.display = "block";
 
@@ -77,8 +76,13 @@ function login() {
 }
 
 function loadMessages() {
-    fetch("http://localhost:8080/chat/messages")
-    .then(res => res.json())
+    fetch("http://localhost:8080/chat/messages", {
+        headers: { "Authorization": "Bearer " + jwtToken }
+    })
+    .then(res => {
+        if (!res.ok) throw new Error("Unauthorized or failed to load messages");
+        return res.json();
+    })
     .then(messages => {
         const chatBox = document.getElementById("chatBox");
         chatBox.innerHTML = "";
@@ -89,6 +93,9 @@ function loadMessages() {
             chatBox.appendChild(div);
         });
         chatBox.scrollTop = chatBox.scrollHeight;
+    })
+    .catch(err => {
+        console.error(err);
     });
 }
 
@@ -101,20 +108,30 @@ function sendMessage() {
 
     fetch("http://localhost:8080/chat/send", {
         method: "POST",
-        headers: {"Content-Type": "application/json"},
+        headers: {
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + jwtToken
+        },
         body: JSON.stringify({ sender: currentUser, content })
     })
-    .then(res => res.json())
+    .then(res => {
+        if (!res.ok) throw new Error("Unauthorized or failed to send message");
+        return res.json();
+    })
     .then(() => {
         document.getElementById("message").value = "";
         loadMessages();
+    })
+    .catch(err => {
+        console.error(err);
     });
 }
 
 function logout() {
     currentUser = null;
+    jwtToken = null;
     document.getElementById("chatSection").style.display = "none";
-    showTab("login"); // go back to login tab
+    showTab("login");
 }
 
 function showTab(tab) {
